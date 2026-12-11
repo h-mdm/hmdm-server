@@ -30,3 +30,6 @@ server/build.properties
 # Backup copies
 server/pom.xml.bak
 plugins/pom.xml.bak
+# Mosquitto: generated passwords and saved messages, never commit
+/install/mosquitto/config/passwd
+/install/mosquitto/data/

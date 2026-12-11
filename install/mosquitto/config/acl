@@ -1,0 +1,7 @@
+user admin
+topic readwrite #
+
+# Devices all share the hmdm login; each device connects with its device ID as client ID and
+# listens on the topic of the same name, so it can only read its own topic (%c = client ID)
+user hmdm
+pattern read %c
