@@ -192,7 +192,9 @@ public class LongPollingServlet extends HttpServlet {
             @Override
             public void onTimeout(AsyncEvent event) throws IOException {
                 log.debug("onTimeout");
-                // Timeout is followed by the Complete event, so nothing to do here
+                // Complete the request explicitly: otherwise Tomcat responds with HTTP 500.
+                // onComplete then sends 200 with pending messages (usually an empty list).
+                event.getAsyncContext().complete();
             }
 
             @Override
