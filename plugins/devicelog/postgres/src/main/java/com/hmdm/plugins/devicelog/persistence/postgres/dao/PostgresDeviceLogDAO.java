@@ -131,6 +131,17 @@ public class PostgresDeviceLogDAO extends AbstractDAO<PostgresDeviceLogRecord> i
     public int insertDeviceLogRecords(String deviceNumber, String ipAddress, List<UploadedDeviceLogRecord> logs) {
         final Device dbDevice = this.unsecureDAO.getDeviceByNumber(deviceNumber);
         if (dbDevice != null) {
+            // Skip the records which would be deleted by the purge anyway
+            final Long cutoffTime = this.deviceLogMapper.getPurgeCutoffTime(dbDevice.getCustomerId());
+            if (cutoffTime != null) {
+                logs = logs.stream()
+                        .filter(log -> log.getTimestamp() == null || log.getTimestamp() >= cutoffTime)
+                        .collect(Collectors.toList());
+                if (logs.isEmpty()) {
+                    return 0;
+                }
+            }
+
             // Build the cache of applications
             final Set<String> appPackages
                     = logs.stream().map(UploadedDeviceLogRecord::getPackageId).collect(Collectors.toSet());

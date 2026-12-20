@@ -125,4 +125,14 @@ public interface PostgresDeviceLogMapper {
             "                    FROM plugin_devicelog_settings pds " +
             "                    WHERE pds.customerId = #{customerId})")
     int purgeLogRecords(@Param("customerId") int customerId);
+
+    /**
+     * <p>Gets the time before which the log records of the customer are deleted by purge.</p>
+     *
+     * @return a cutoff time in milliseconds since epoch or <code>null</code> if customer has no plugin settings.
+     */
+    @Select("SELECT (EXTRACT(EPOCH FROM DATE_TRUNC('day', NOW() - (pds.logsPreservePeriod || ' day')::INTERVAL)) * 1000)::BIGINT " +
+            "FROM plugin_devicelog_settings pds " +
+            "WHERE pds.customerId = #{customerId}")
+    Long getPurgeCutoffTime(@Param("customerId") int customerId);
 }
