@@ -115,16 +115,17 @@ public interface PostgresDeviceLogMapper {
     void insertPluginSettingsRuleDevices(@Param("ruleId") int ruleId, @Param("deviceIds") List<Integer> deviceIds);
 
     /**
-     * <p>Deletes the log records which are older than number of days configured in customer's profile.</p>
+     * <p>Deletes up to the specified number of customer's log records created before the specified time.</p>
      *
      * @return a number of deleted records.
      */
     @Delete("DELETE FROM plugin_devicelog_log " +
-            "WHERE customerId = #{customerId} " +
-            "AND createTime < (SELECT EXTRACT(EPOCH FROM DATE_TRUNC('day', NOW() - (pds.logsPreservePeriod || ' day')::INTERVAL)) * 1000 " +
-            "                    FROM plugin_devicelog_settings pds " +
-            "                    WHERE pds.customerId = #{customerId})")
-    int purgeLogRecords(@Param("customerId") int customerId);
+            "WHERE id IN (SELECT id FROM plugin_devicelog_log " +
+            "             WHERE customerId = #{customerId} AND createTime < #{cutoffTime} " +
+            "             LIMIT #{limit})")
+    int purgeLogRecords(@Param("customerId") int customerId,
+                        @Param("cutoffTime") long cutoffTime,
+                        @Param("limit") int limit);
 
     /**
      * <p>Gets the time before which the log records of the customer are deleted by purge.</p>
