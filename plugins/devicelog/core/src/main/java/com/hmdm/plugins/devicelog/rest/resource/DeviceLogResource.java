@@ -85,6 +85,9 @@ public class DeviceLogResource {
     // A max number of log uploads waiting to be inserted; further uploads are rejected
     private static final int UPLOAD_QUEUE_SIZE = 1000;
 
+    // A max number of log records in one upload (the launcher sends up to 10)
+    private static final int MAX_UPLOADED_RECORDS = 1000;
+
     // An executor for the log recrods upload tasks
     private final ExecutorService executor = new ThreadPoolExecutor(5, 5, 0L, TimeUnit.MILLISECONDS,
             new ArrayBlockingQueue<>(UPLOAD_QUEUE_SIZE));
@@ -236,6 +239,11 @@ public class DeviceLogResource {
                                List<UploadedDeviceLogRecord> logs,
                                @Context HttpServletRequest httpRequest) {
         logger.debug("#uploadLogs: {} => {}", deviceNumber, logs);
+        if (logs != null && logs.size() > MAX_UPLOADED_RECORDS) {
+            logger.warn("Rejecting {} log records from device {}: max {} records per upload",
+                    logs.size(), deviceNumber, MAX_UPLOADED_RECORDS);
+            throw new WebApplicationException(javax.ws.rs.core.Response.Status.REQUEST_ENTITY_TOO_LARGE);
+        }
         try {
             final Device dbDevice = this.unsecureDAO.getDeviceByNumber(deviceNumber);
             if (dbDevice == null) {
