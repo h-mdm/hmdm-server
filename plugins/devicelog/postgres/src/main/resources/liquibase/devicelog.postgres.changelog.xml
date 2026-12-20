@@ -111,4 +111,14 @@
         </rollback>
     </changeSet>
 
+    <changeSet id="plugin-devicelog-20.12.2026-12:00" author="max77" context="common">
+        <comment>Index,new: plugin_devicelog_log#customerId,createTime</comment>
+        <sql>
+            CREATE INDEX plugin_devicelog_log_customerId_createTime_idx ON plugin_devicelog_log (customerId, createTime);
+        </sql>
+        <rollback>
+            DROP INDEX plugin_devicelog_log_customerId_createTime_idx;
+        </rollback>
+    </changeSet>
+
 </databaseChangeLog>

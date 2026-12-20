@@ -64,6 +64,9 @@ public class PostgresDeviceLogDAO extends AbstractDAO<PostgresDeviceLogRecord> i
      */
     private static final Logger logger = LoggerFactory.getLogger(PostgresDeviceLogDAO.class);
 
+    // A max number of log records deleted by one purge statement
+    private static final int PURGE_BATCH_SIZE = 10000;
+
     private final PostgresDeviceLogMapper deviceLogMapper;
 
     private final UnsecureDAO unsecureDAO;
@@ -131,6 +134,17 @@ public class PostgresDeviceLogDAO extends AbstractDAO<PostgresDeviceLogRecord> i
     public int insertDeviceLogRecords(String deviceNumber, String ipAddress, List<UploadedDeviceLogRecord> logs) {
         final Device dbDevice = this.unsecureDAO.getDeviceByNumber(deviceNumber);
         if (dbDevice != null) {
+            // Skip the records which would be deleted by the purge anyway
+            final Long cutoffTime = this.deviceLogMapper.getPurgeCutoffTime(dbDevice.getCustomerId());
+            if (cutoffTime != null) {
+                logs = logs.stream()
+                        .filter(log -> log.getTimestamp() == null || log.getTimestamp() >= cutoffTime)
+                        .collect(Collectors.toList());
+                if (logs.isEmpty()) {
+                    return 0;
+                }
+            }
+
             // Build the cache of applications
             final Set<String> appPackages
                     = logs.stream().map(UploadedDeviceLogRecord::getPackageId).collect(Collectors.toSet());
@@ -240,9 +254,19 @@ public class PostgresDeviceLogDAO extends AbstractDAO<PostgresDeviceLogRecord> i
 
             List<Customer> customers = unsecureDAO.getAllCustomersUnsecure();
             for (Customer c : customers) {
-                final int count = this.deviceLogMapper.purgeLogRecords(c.getId());
-                if (count > 0) {
-                    logger.info("Deleted {} records from the device logs for customer {}", count, c.getId());
+                final Long cutoffTime = this.deviceLogMapper.getPurgeCutoffTime(c.getId());
+                if (cutoffTime == null) {
+                    continue;
+                }
+                // Delete in batches, each committed separately, to avoid one huge long-running transaction
+                int total = 0;
+                int count;
+                do {
+                    count = this.deviceLogMapper.purgeLogRecords(c.getId(), cutoffTime, PURGE_BATCH_SIZE);
+                    total += count;
+                } while (count == PURGE_BATCH_SIZE);
+                if (total > 0) {
+                    logger.info("Deleted {} records from the device logs for customer {}", total, c.getId());
                 }
             }
 

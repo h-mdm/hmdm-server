@@ -51,6 +51,7 @@ import javax.ws.rs.POST;
 import javax.ws.rs.Path;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
+import javax.ws.rs.WebApplicationException;
 import javax.ws.rs.core.Context;
 import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.StreamingOutput;
@@ -59,8 +60,11 @@ import java.text.DateFormat;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static com.hmdm.plugins.devicelog.DeviceLogPluginConfigurationImpl.PLUGIN_ID;
@@ -78,8 +82,15 @@ public class DeviceLogResource {
     // A logging service
     private static final Logger logger  = LoggerFactory.getLogger(DeviceLogResource.class);
 
+    // A max number of log uploads waiting to be inserted; further uploads are rejected
+    private static final int UPLOAD_QUEUE_SIZE = 1000;
+
+    // A max number of log records in one upload (the launcher sends up to 10)
+    private static final int MAX_UPLOADED_RECORDS = 1000;
+
     // An executor for the log recrods upload tasks
-    private final ExecutorService executor = Executors.newFixedThreadPool(5);
+    private final ExecutorService executor = new ThreadPoolExecutor(5, 5, 0L, TimeUnit.MILLISECONDS,
+            new ArrayBlockingQueue<>(UPLOAD_QUEUE_SIZE));
 
     /**
      * <p>An interface to device log records persistence layer.</p>
@@ -228,6 +239,11 @@ public class DeviceLogResource {
                                List<UploadedDeviceLogRecord> logs,
                                @Context HttpServletRequest httpRequest) {
         logger.debug("#uploadLogs: {} => {}", deviceNumber, logs);
+        if (logs != null && logs.size() > MAX_UPLOADED_RECORDS) {
+            logger.warn("Rejecting {} log records from device {}: max {} records per upload",
+                    logs.size(), deviceNumber, MAX_UPLOADED_RECORDS);
+            throw new WebApplicationException(javax.ws.rs.core.Response.Status.REQUEST_ENTITY_TOO_LARGE);
+        }
         try {
             final Device dbDevice = this.unsecureDAO.getDeviceByNumber(deviceNumber);
             if (dbDevice == null) {
@@ -249,6 +265,10 @@ public class DeviceLogResource {
             } finally {
                 SecurityContext.release();
             }
+        } catch (RejectedExecutionException e) {
+            // Non-2xx status makes the device keep the logs and retry later
+            logger.debug("Upload queue is full, rejecting log records from device {}", deviceNumber);
+            throw new WebApplicationException(javax.ws.rs.core.Response.Status.SERVICE_UNAVAILABLE);
         } catch (Exception e) {
             logger.error("Unexpected error when handling uploaded log records", e);
             return Response.INTERNAL_ERROR();
